@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ArmornetIO/ota"
+	"github.com/ArmornetIO/ota/policy"
 )
 
 // Release status values.
@@ -91,8 +92,9 @@ var ErrNoRelease = errors.New("server: no ingested signed offer for that version
 // stores offers only as the bytes the publisher signed. Hosts implement it
 // over their own database; MemStore and FileStore are included.
 //
-// Reports and client records link an installation to what it runs; a host
-// whose installations belong to organisations should encrypt them at rest.
+// Reports, client records and policies link an installation or a group to
+// what it runs; a host whose installations belong to organisations should
+// encrypt them at rest.
 type Store interface {
 	PutRelease(ctx context.Context, r Release) error
 	Releases(ctx context.Context, program string) ([]Release, error)
@@ -106,6 +108,17 @@ type Store interface {
 
 	TouchClient(ctx context.Context, c ClientRecord) error
 	Clients(ctx context.Context, program string) ([]ClientRecord, error)
+	// ClientsByID returns the records of the given clients that exist.
+	ClientsByID(ctx context.Context, program string, ids []string) ([]ClientRecord, error)
+
+	// Policies are keyed by program and scope (GroupScope, ClientScope).
+	PutPolicy(ctx context.Context, p policy.Policy) error
+	DeletePolicy(ctx context.Context, program, scope string) error
+	GetPolicy(ctx context.Context, program, scope string) (*policy.Policy, error)
+	// AddPolicyChange appends to the history; PolicyChanges lists it for
+	// the given scopes (nil: every scope), newest first, at most limit.
+	AddPolicyChange(ctx context.Context, c policy.Change) error
+	PolicyChanges(ctx context.Context, program string, scopes []string, limit int) ([]policy.Change, error)
 
 	// AddReports stores reports, ignoring exact repeats (same client,
 	// version, offer and stage), and updates each client's record.

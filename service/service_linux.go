@@ -30,7 +30,7 @@ func systemctl(scope Scope, args ...string) *exec.Cmd {
 	if scope == ScopeUser {
 		args = append([]string{"--user"}, args...)
 	}
-	return exec.Command("systemctl", args...)
+	return exec.Command("systemctl", args...) // #nosec G204 -- systemctl itself; args are this package's subcommands and the unit name
 }
 
 // unitFile renders the service unit.
@@ -100,14 +100,14 @@ func Install(s Spec) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- systemd must read the unit directory
 		return fmt.Errorf("service: create %s: %w", dir, err)
 	}
 	// 0644: a unit file is read by systemd, carries no secret (the agent's
 	// credentials live in the 0600 config it points at), and a mode systemd
 	// cannot read is an install that silently does nothing.
 	path := filepath.Join(dir, s.Name+".service")
-	if err := os.WriteFile(path, []byte(unitFile(s)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(unitFile(s)), 0o644); err != nil { // #nosec G306 -- see the 0644 note above
 		return fmt.Errorf("service: write %s: %w", path, err)
 	}
 

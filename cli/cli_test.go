@@ -279,4 +279,13 @@ func TestOfferFromGoreleaserDist(t *testing.T) {
 	if err != nil || !r.Downgrade || r.IssuedAt <= o.IssuedAt || r.Artifacts[0].SHA256 != a.SHA256 {
 		t.Fatalf("rollback offer = %+v, %v", r, err)
 	}
+
+	sec := filepath.Join(root, "security.json")
+	if code := cli.Commands(nil)["offer"]([]string{"-from", out, "-security", "-out", sec}); code != 0 {
+		t.Fatalf("security offer exit %d", code)
+	}
+	b, _ = os.ReadFile(sec)
+	if so, err := ota.ParseOffer(b); err != nil || !so.Security || so.Downgrade {
+		t.Fatalf("security offer = %+v, %v", so, err)
+	}
 }

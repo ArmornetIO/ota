@@ -21,7 +21,10 @@ defer m.Stop(ctx) // stops "http", then "db"
 - If a hook fails to start, the hooks already started are stopped in reverse
   and the error is returned.
 - `Stop` runs every hook even if some fail, and returns the combined error.
-- Every transition is logged through `log/slog`.
+- Each failure is a `*lifecycle.HookError` naming the hook and phase; find it
+  with `errors.As`. `errors.Is` still reaches the hook's own error.
+- Every transition is logged to `Manager.Log`, or `slog.Default()` when it is
+  unset.
 - `Hooks`, `Index`, `Insert` and `Remove` let a caller edit a chain built by a
   library, addressing steps by name. That is how adopters add a step before
   `ota`'s swap or drop one they do not need.

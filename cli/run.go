@@ -33,12 +33,12 @@ func runLauncher(cfg func() (Config, error), args []string) int {
 	if err != nil {
 		return fail("config: %v", err)
 	}
-	c, err := client.New(conf.Client)
+	c, err := client.New(conf.Client...)
 	if err != nil {
 		return fail("%v", err)
 	}
 	lo := conf.Launcher
-	lo.Binary, lo.StateDir, lo.Version = c.BinaryPath(), c.StateDir(), conf.Client.CurrentVersion
+	lo.Binary, lo.StateDir, lo.Version = c.BinaryPath(), c.StateDir(), c.Version()
 	lo.Args = fs.Args()
 	lo.Supervise = *supervise
 	// Flags override the host's configured values only when given.

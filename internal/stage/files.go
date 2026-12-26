@@ -31,35 +31,40 @@ func CreateTemp(dir, suffix string) (*os.File, error) {
 	return f, nil
 }
 
-// WriteJSON replaces path atomically: temp file, fsync, rename, fsync the
-// directory. A crash leaves either the old file or the new one, never half.
+// WriteJSON replaces path atomically with v as indented JSON.
 func WriteJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
+	return WriteFile(path, b)
+}
+
+// WriteFile replaces path atomically: temp file, fsync, rename, fsync the
+// directory. A crash leaves either the old file or the new one, never half.
+func WriteFile(path string, b []byte) (err error) {
 	dir := filepath.Dir(path)
-	f, err := CreateTemp(dir, ".json")
+	f, err := CreateTemp(dir, ".tmp")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+		}
+	}()
 	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	return SyncDir(dir)

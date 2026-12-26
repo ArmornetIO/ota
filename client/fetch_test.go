@@ -18,7 +18,7 @@ func anyPlatform(o *ota.Offer) {
 }
 
 func (e *env) dataClient(state string) *Client {
-	return e.client("0.0.0", func(o *Options) { o.StateDir = state })
+	return e.client("0.0.0", func(o *config) { o.StateDir = state })
 }
 
 func TestFetchPlacesTheArtifact(t *testing.T) {

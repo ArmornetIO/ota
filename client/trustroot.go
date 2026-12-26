@@ -72,22 +72,7 @@ func (c *Client) rotate(ctx context.Context, o ota.Offer) error {
 	if err := stage.EnsureDir(c.layout.StateDir); err != nil {
 		return err
 	}
-	f, err := stage.CreateTemp(c.layout.StateDir, ".json")
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(u.Root); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(f.Name(), c.trustRootPath()); err != nil {
+	if err := stage.WriteFile(c.trustRootPath(), u.Root); err != nil {
 		return err
 	}
 	st.TrustRootVersion = u.Version

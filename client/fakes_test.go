@@ -132,26 +132,26 @@ func (e *env) publish(version string, issued time.Time, mod func(*ota.Offer)) {
 	e.tr.mu.Unlock()
 }
 
-func (e *env) client(version string, mod func(*Options)) *Client {
+func (e *env) client(version string, mod func(*config)) *Client {
 	e.t.Helper()
 	v, _ := ed25519.New(e.pub)
-	o := Options{
-		Program: "app", ClientID: "c1", CurrentVersion: version, BinaryPath: e.bin,
-		Transport: e.tr, Verifier: v, Restarter: e.rs,
+	opts := []Option{
+		WithProgram("app"), WithClientID("c1"), WithVersion(version), WithBinaryPath(e.bin),
+		WithTransport(e.tr), WithVerifier(v), WithRestarter(e.rs),
 		// The clock ticks a millisecond per read, so a gate's steady window
 		// can elapse without real sleeps while tests still control the date.
-		Now: func() time.Time {
+		WithClock(func() time.Time {
 			e.clockMu.Lock()
 			defer e.clockMu.Unlock()
 			e.now = e.now.Add(time.Millisecond)
 			return e.now
-		},
-		HealthPoll: time.Millisecond, SteadyWindow: 5 * time.Millisecond,
+		}),
+		WithHealthPoll(time.Millisecond), WithSteadyWindow(5 * time.Millisecond),
 	}
 	if mod != nil {
-		mod(&o)
+		opts = append(opts, mod)
 	}
-	c, err := New(o)
+	c, err := New(opts...)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -161,4 +161,22 @@ func (e *env) client(version string, mod func(*Options)) *Client {
 func (e *env) installed() string {
 	b, _ := os.ReadFile(e.bin)
 	return string(b)
+}
+
+// commitVersion drives one full update to version and commits it.
+func commitVersion(t *testing.T, e *env, from, to string, issued time.Time, mod func(*ota.Offer)) {
+	t.Helper()
+	e.publish(to, issued, mod)
+	if _, err := e.client(from, nil).CheckAndUpdate(context.Background()); err != nil {
+		t.Fatalf("update %s→%s: %v", from, to, err)
+	}
+	c := e.client(to, func(o *config) { o.CommitDeadline = time.Hour })
+	br, err := c.Boot(context.Background())
+	if err != nil || br.Gate == nil {
+		t.Fatalf("boot %s: %v", to, err)
+	}
+	c.Commit()
+	if r := <-br.Gate; r.Stage != ota.StageCommitted {
+		t.Fatalf("commit %s: %+v", to, r)
+	}
 }
