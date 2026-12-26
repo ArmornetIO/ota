@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -42,9 +43,7 @@ func runUpdate(cfg func() (Config, error), args []string) int {
 		return fail("config: %v", err)
 	}
 	h := &restart.HandOff{Service: conf.Service}
-	opts := conf.Client
-	opts.Restarter = h
-	c, err := client.New(opts)
+	c, err := client.New(append(slices.Clip(conf.Client), client.WithRestarter(h))...)
 	if err != nil {
 		return fail("%v", err)
 	}

@@ -16,21 +16,29 @@ func TestDeferIsPersistedAcrossRuns(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
 	asked := 0
+	var until time.Time
 	hook := func(context.Context, ota.Offer) ota.Decision {
 		asked++
 		if asked == 1 {
-			return ota.DeferUntil(e.now.Add(time.Hour), "maintenance window")
+			until = e.now.Add(time.Hour)
+			return ota.DeferUntil(until, "maintenance window")
 		}
 		return ota.ApplyNow()
 	}
-	opts := func(o *Options) { o.Hooks.BeforeApply = hook }
+	opts := func(o *config) { o.Hooks.BeforeApply = hook }
 
 	if _, err := e.client("1.0.0", opts).CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrDeferred) {
 		t.Fatalf("first run err = %v, want ErrDeferred", err)
 	}
-	// A second one-shot run inside the window must not ask again.
-	if _, err := e.client("1.0.0", opts).CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrDeferred) || asked != 1 {
+	// A second one-shot run inside the window must not ask again, and still
+	// says when the window ends.
+	_, err := e.client("1.0.0", opts).CheckAndUpdate(context.Background())
+	var d *ota.Declined
+	if !errors.As(err, &d) || asked != 1 {
 		t.Fatalf("second run err = %v, asked %d times", err, asked)
+	}
+	if d.Action != ota.Defer || d.Until.UnixMilli() != until.UnixMilli() {
+		t.Fatalf("second run declined %+v, want Defer until %s", d, until)
 	}
 	if e.installed() != "v1" {
 		t.Fatal("swapped during deferral")
@@ -47,10 +55,12 @@ func TestDeferIsPersistedAcrossRuns(t *testing.T) {
 func TestRefuseReportsAndChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
-	c := e.client("1.0.0", func(o *Options) {
+	c := e.client("1.0.0", func(o *config) {
 		o.Hooks.BeforeApply = func(context.Context, ota.Offer) ota.Decision { return ota.RefuseOffer("pinned by operator") }
 	})
-	if _, err := c.CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrDeferred) {
+	_, err := c.CheckAndUpdate(context.Background())
+	var d *ota.Declined
+	if !errors.Is(err, ota.ErrDeferred) || !errors.As(err, &d) || d.Action != ota.Refuse || d.Reason != "pinned by operator" {
 		t.Fatalf("err = %v", err)
 	}
 	if e.installed() != "v1" || !slices.Contains(e.tr.stages(), ota.StageRefused) {
@@ -63,7 +73,7 @@ func TestRefuseReportsAndChangesNothing(t *testing.T) {
 func TestDrainTimeoutAbandonsWithoutSwapping(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
-	c := e.client("1.0.0", func(o *Options) {
+	c := e.client("1.0.0", func(o *config) {
 		o.Hooks.DrainTimeout = 20 * time.Millisecond
 		o.Hooks.Drain = func(ctx context.Context) error {
 			<-time.After(time.Second)
@@ -88,7 +98,7 @@ func TestDrainRunsBeforeSwapAndChainIsEditable(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
 	var order []string
-	c := e.client("1.0.0", func(o *Options) {
+	c := e.client("1.0.0", func(o *config) {
 		o.Hooks.Drain = func(context.Context) error {
 			order = append(order, "drain:"+e.installed())
 			return nil
@@ -120,7 +130,7 @@ func TestAfterApplyAndOnRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 		var after, rolled bool
-		c := e.client("2.0.0", func(o *Options) {
+		c := e.client("2.0.0", func(o *config) {
 			o.Health = health.StatusFunc(func() string { return tc.status })
 			o.CommitDeadline = time.Hour
 			o.Hooks.AfterApply = func(context.Context, Result) { after = true }

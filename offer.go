@@ -31,8 +31,12 @@ type Offer struct {
 	ExpiresAt int64 `json:"expires_at,omitempty"`
 	// Downgrade must be set for an offer whose Version is lower than what a
 	// client runs, so a mislabelled offer cannot roll a machine back by accident.
-	Downgrade bool     `json:"downgrade,omitempty"`
-	Channels  []string `json:"channels,omitempty"`
+	Downgrade bool `json:"downgrade,omitempty"`
+	// Security is the publisher's statement that this release fixes a
+	// security problem. A server's install policy may let it through without
+	// an admin's approval; clients ignore it.
+	Security bool     `json:"security,omitempty"`
+	Channels []string `json:"channels,omitempty"`
 	// MinVersion is reserved; v1 clients ignore it.
 	MinVersion      string           `json:"min_version,omitempty"`
 	Artifacts       []Artifact       `json:"artifacts"`

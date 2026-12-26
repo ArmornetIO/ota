@@ -43,25 +43,25 @@ func main() {
 	}
 	id, _ := os.Hostname()
 	var last ota.Stage
-	c, err := client.New(client.Options{
-		Program:        "hello",
-		ClientID:       id,
-		CurrentVersion: version,
-		Transport: &client.HTTPTransport{BaseURL: serverURL, Authorize: func(r *http.Request) error {
+	c, err := client.New(
+		client.WithProgram("hello"),
+		client.WithClientID(id),
+		client.WithVersion(version),
+		client.WithTransport(&client.HTTPTransport{BaseURL: serverURL, Authorize: func(r *http.Request) error {
 			r.Header.Set("Authorization", "Bearer "+*token)
 			return nil
-		}},
-		Verifier: v,
+		}}),
+		client.WithVerifier(v),
 		// Reaching the loop is this program's whole job, so reaching it is healthy.
-		Health: health.StatusFunc(func() string { return health.StatusOK }),
+		client.WithHealth(health.StatusFunc(func() string { return health.StatusOK })),
 		// Downloads emit an event per chunk; one line per stage is enough.
-		OnEvent: func(e ota.Event) {
+		client.WithOnEvent(func(e ota.Event) {
 			if e.Stage != last {
 				last = e.Stage
 				log.Printf("ota: %s %s", e.Stage, e.Version)
 			}
-		},
-	})
+		}),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}

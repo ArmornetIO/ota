@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ArmornetIO/ota"
+	"github.com/ArmornetIO/ota/policy"
 )
 
 // MemStore keeps everything in memory. FileStore persists it.
@@ -23,6 +24,8 @@ type memData struct {
 	Pins     []Pin                   `json:"pins"`
 	Clients  map[string]ClientRecord `json:"clients"`
 	Reports  []ota.Report            `json:"reports"`
+	Policies []policy.Policy         `json:"policies,omitempty"`
+	Changes  []policy.Change         `json:"policy_changes,omitempty"`
 }
 
 // maxReports bounds memory; outcomes are computed from what is kept.
@@ -176,6 +179,70 @@ func (m *MemStore) Clients(_ context.Context, program string) ([]ClientRecord, e
 		}
 		return 0
 	})
+	return out, nil
+}
+
+// ClientsByID implements Store.
+func (m *MemStore) ClientsByID(_ context.Context, program string, ids []string) ([]ClientRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []ClientRecord
+	for _, id := range ids {
+		if c, ok := m.data.Clients[clientKey(program, id)]; ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// PutPolicy implements Store.
+func (m *MemStore) PutPolicy(_ context.Context, p policy.Policy) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data.Policies = slices.DeleteFunc(m.data.Policies, func(c policy.Policy) bool { return c.Program == p.Program && c.Scope == p.Scope })
+	m.data.Policies = append(m.data.Policies, p)
+	return m.changed()
+}
+
+// DeletePolicy implements Store.
+func (m *MemStore) DeletePolicy(_ context.Context, program, scope string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data.Policies = slices.DeleteFunc(m.data.Policies, func(c policy.Policy) bool { return c.Program == program && c.Scope == scope })
+	return m.changed()
+}
+
+// GetPolicy implements Store.
+func (m *MemStore) GetPolicy(_ context.Context, program, scope string) (*policy.Policy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range m.data.Policies {
+		if p.Program == program && p.Scope == scope {
+			return &p, nil
+		}
+	}
+	return nil, nil
+}
+
+// AddPolicyChange implements Store.
+func (m *MemStore) AddPolicyChange(_ context.Context, c policy.Change) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data.Changes = append(m.data.Changes, c)
+	return m.changed()
+}
+
+// PolicyChanges implements Store.
+func (m *MemStore) PolicyChanges(_ context.Context, program string, scopes []string, limit int) ([]policy.Change, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []policy.Change
+	for i := len(m.data.Changes) - 1; i >= 0 && len(out) < limit; i-- {
+		c := m.data.Changes[i]
+		if c.Program == program && (scopes == nil || slices.Contains(scopes, c.Scope)) {
+			out = append(out, c)
+		}
+	}
 	return out, nil
 }
 

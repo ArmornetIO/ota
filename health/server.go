@@ -2,7 +2,6 @@ package health
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"time"
 )
@@ -11,38 +10,6 @@ import (
 // program registers component checkers, and serves the cached rollup that
 // ProbeURL (or StatusFunc over Cached) later reads. Keeping both halves in one
 // package is what stops the reporter and the judge drifting apart.
-
-// statusRank drives worst-wins rollup. Higher rank = worse.
-var statusRank = map[string]int{
-	StatusOK:               0,
-	StatusRecoverableError: 1,
-	StatusPermanentError:   2,
-	StatusStarting:         3,
-	StatusStopping:         4,
-	StatusStopped:          5,
-	StatusFatalError:       6,
-}
-
-// Worse returns the more severe of two status strings.
-func Worse(a, b string) string {
-	if statusRank[b] > statusRank[a] {
-		return b
-	}
-	return a
-}
-
-// HTTPStatus maps a component status to an HTTP status code, following the
-// OTel health check extension v2 convention.
-func HTTPStatus(s string) int {
-	switch s {
-	case StatusOK, StatusRecoverableError, StatusPermanentError:
-		return http.StatusOK
-	case StatusFatalError:
-		return http.StatusInternalServerError
-	default: // Starting, Stopping, Stopped
-		return http.StatusServiceUnavailable
-	}
-}
 
 // ComponentHealth is the per-component health evaluation included in a Report.
 type ComponentHealth struct {

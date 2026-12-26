@@ -1,6 +1,8 @@
 package client
 
 import (
+	"context"
+	stded "crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ArmornetIO/ota"
+	"github.com/ArmornetIO/ota/verify/ed25519"
 )
 
 func offer(mod func(*ota.Offer)) ota.Offer {
@@ -80,5 +83,39 @@ func TestAccept(t *testing.T) {
 				t.Fatalf("upToDate = %v, want %v", v.upToDate, c.upToDate)
 			}
 		})
+	}
+}
+
+// US8: a downgrade happens only through a new publisher-signed offer marked
+// downgrade; replays and unmarked or unsigned downgrades are refused.
+func TestDeliberateDowngrade(t *testing.T) {
+	e := newEnv(t)
+	commitVersion(t, e, "1.7.0", "1.8.0", e.now.Add(-time.Hour), nil)
+	captured := e.tr.offer // the 1.8.0 offer, for a replay attempt later
+
+	// An unmarked older version is refused.
+	e.publish("1.7.0", e.now.Add(-time.Minute), nil)
+	if _, err := e.client("1.8.0", nil).CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrRefused) {
+		t.Fatalf("unmarked downgrade: %v", err)
+	}
+	// A server-fabricated rollback (signed by someone else) is refused.
+	_, rogue, _ := stded.GenerateKey(nil)
+	e.publish("1.7.0", e.now, func(o *ota.Offer) { o.Downgrade = true })
+	e.tr.offer.Signature = ed25519.Sign(rogue, e.tr.offer.Offer)
+	if _, err := e.client("1.8.0", nil).CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrRefused) {
+		t.Fatalf("unsigned downgrade: %v", err)
+	}
+
+	// The publisher signs a rollback offer: it installs through the normal path.
+	commitVersion(t, e, "1.8.0", "1.7.0", e.now, func(o *ota.Offer) { o.Downgrade = true })
+	if e.installed() != "binary 1.7.0" {
+		t.Fatalf("installed %q", e.installed())
+	}
+
+	// Replaying the earlier 1.8.0 offer cannot move the machine forward again
+	// against the publisher's rollback: it is older than the floor.
+	e.tr.offer = captured
+	if _, err := e.client("1.7.0", nil).CheckAndUpdate(context.Background()); !errors.Is(err, ota.ErrRefused) {
+		t.Fatalf("replayed offer: %v", err)
 	}
 }

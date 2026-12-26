@@ -43,36 +43,36 @@ func note(format string, args ...any) {
 	_ = f.Close()
 }
 
-func options() (client.Options, error) {
+func options() ([]client.Option, error) {
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("OTA_PUBKEY"))
 	if err != nil {
-		return client.Options{}, err
+		return nil, err
 	}
 	v, err := ed25519.New(stded.PublicKey(key))
 	if err != nil {
-		return client.Options{}, err
+		return nil, err
 	}
 	status := health.StatusOK
 	if behaviour == "unhealthy" {
 		status = health.StatusFatalError
 	}
 	var lastStage ota.Stage
-	return client.Options{
-		Program:        "sampleapp",
-		ClientID:       "test-client",
-		CurrentVersion: version,
-		Transport:      &client.HTTPTransport{BaseURL: os.Getenv("OTA_SERVER")},
-		Verifier:       v,
-		Health:         health.StatusFunc(func() string { return status }),
-		SteadyWindow:   200 * time.Millisecond,
-		HealthPoll:     20 * time.Millisecond,
-		CommitDeadline: 5 * time.Second,
-		OnEvent: func(e ota.Event) {
+	return []client.Option{
+		client.WithProgram("sampleapp"),
+		client.WithClientID("test-client"),
+		client.WithVersion(version),
+		client.WithTransport(&client.HTTPTransport{BaseURL: os.Getenv("OTA_SERVER")}),
+		client.WithVerifier(v),
+		client.WithHealth(health.StatusFunc(func() string { return status })),
+		client.WithSteadyWindow(200 * time.Millisecond),
+		client.WithHealthPoll(20 * time.Millisecond),
+		client.WithCommitDeadline(5 * time.Second),
+		client.WithOnEvent(func(e ota.Event) {
 			if e.Stage != lastStage {
 				note("event %s %s", e.Stage, e.Version)
 				lastStage = e.Stage
 			}
-		},
+		}),
 	}, nil
 }
 
@@ -104,7 +104,7 @@ func newClient() *client.Client {
 	if err != nil {
 		panic(err)
 	}
-	c, err := client.New(o)
+	c, err := client.New(o...)
 	if err != nil {
 		panic(err)
 	}

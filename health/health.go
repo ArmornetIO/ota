@@ -12,18 +12,6 @@ import (
 	"time"
 )
 
-// The OpenTelemetry Collector component status values. Defined here rather
-// than imported: the updater core takes no dependency on any health library.
-const (
-	StatusStarting         = "Starting"
-	StatusOK               = "OK"
-	StatusRecoverableError = "RecoverableError"
-	StatusPermanentError   = "PermanentError"
-	StatusFatalError       = "FatalError"
-	StatusStopping         = "Stopping"
-	StatusStopped          = "Stopped"
-)
-
 // Source reports the new version's current status.
 type Source interface {
 	Status(ctx context.Context) (string, error)
@@ -85,14 +73,4 @@ func ProbeURL(url string) Source {
 		}
 		return StatusRecoverableError, nil
 	})
-}
-
-// Known reports whether s is one of the seven status values.
-func Known(s string) bool {
-	switch s {
-	case StatusStarting, StatusOK, StatusRecoverableError, StatusPermanentError,
-		StatusFatalError, StatusStopping, StatusStopped:
-		return true
-	}
-	return false
 }

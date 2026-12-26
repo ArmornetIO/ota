@@ -17,10 +17,7 @@ func (c *Client) Available(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	so, err := c.opts.Transport.Check(ctx, ota.CheckRequest{
-		ClientID: c.opts.ClientID, Program: c.opts.Program, OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Channel: c.opts.Channel, RunningVersion: c.current.String(), LastOfferIssuedAt: st.LastOfferIssuedAt,
-	})
+	so, err := c.check(ctx, st, c.current, runtime.GOOS, runtime.GOARCH)
 	if err != nil || so == nil {
 		return Result{UpToDate: so == nil && err == nil, Version: c.current.String()}, err
 	}
@@ -85,6 +82,9 @@ func (c *Client) StateDir() string { return c.layout.StateDir }
 
 // BinaryPath is the installed binary this client updates.
 func (c *Client) BinaryPath() string { return c.layout.Binary }
+
+// Version is the version this Client was given with WithVersion.
+func (c *Client) Version() string { return c.opts.CurrentVersion }
 
 // CommitDeadline is how long a new version has to prove itself.
 func (c *Client) CommitDeadline() time.Duration { return c.opts.CommitDeadline }

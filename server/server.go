@@ -5,8 +5,10 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ArmornetIO/ota"
+	"github.com/ArmornetIO/ota/policy"
 	"github.com/ArmornetIO/ota/verify"
 )
 
@@ -29,6 +32,25 @@ type Options struct {
 	Source Source
 	// Targeter, if set, decides per client in place of pins and rollouts.
 	Targeter Targeter
+	// GroupOf names a client's group (an organisation, a fleet), whose policy
+	// the client follows unless it has its own. It must derive the group from
+	// the authenticated client id, never from anything the client claims. Nil
+	// or "" means no group.
+	GroupOf func(clientID string) string
+	// DefaultPolicy is what a client follows when neither it nor its group
+	// sets a policy. Its policy.Track may not be a pin. An empty policy.Track keeps each
+	// client on the channel it claims; an empty policy.Install is policy.Auto.
+	DefaultPolicy policy.Settings
+	// FollowChannels names channels whose rollout moves to each newly
+	// ingested offer that lists the channel explicitly and is the most recently
+	// issued such offer, unless the rollout is halted. A rollback offer
+	// re-signed for the channel therefore moves it back; a channel-less
+	// downgrade offer (for pins) never does.
+	FollowChannels []string
+	// Notify, if set, is told that clients in scope should check now: "" after
+	// a release is ingested, the scope after a policy change or approval. It
+	// is a hint; clients also check on their own schedule (client.Watch).
+	Notify func(ctx context.Context, scope string)
 	// Authorize admits a client request and may return the caller's client
 	// id, which then replaces whatever id the request body claims, so a client
 	// cannot report or check as another. Nil admits everything, which is only
@@ -53,6 +75,9 @@ type Server struct {
 func New(opts Options) (*Server, error) {
 	if opts.Store == nil || opts.Blobs == nil {
 		return nil, errors.New("server: Store and Blobs are required")
+	}
+	if err := opts.DefaultPolicy.ValidateDefault(); err != nil {
+		return nil, fmt.Errorf("server: DefaultPolicy: %w", err)
 	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{}
@@ -107,22 +132,13 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request, authID string) {
 		Channel: req.Channel, RunningVersion: req.RunningVersion, LastSeen: s.now(),
 	})
 
-	version, channel, err := s.chooseVersion(ctx, req)
+	d, err := s.decide(ctx, req)
 	if err != nil {
 		s.log.ErrorContext(ctx, "ota: choose version", "err", err)
 		httpError(w, http.StatusInternalServerError, "could not choose an offer")
 		return
 	}
-	if version == "" || version == req.RunningVersion {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	o, err := s.offerFor(ctx, req.Program, version, channel, req.LastOfferIssuedAt)
-	if err != nil {
-		s.log.ErrorContext(ctx, "ota: find offer", "err", err)
-		httpError(w, http.StatusInternalServerError, "could not choose an offer")
-		return
-	}
+	o := d.offer
 	if o == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

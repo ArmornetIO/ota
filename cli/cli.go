@@ -34,9 +34,9 @@ const (
 // Config is what the host supplies. It is a function so the host loads its
 // configuration only when a command actually runs.
 type Config struct {
-	// Client configures the updater for this program. Restarter is ignored by
-	// `update`, which always hands off (see restart.HandOff).
-	Client client.Options
+	// Client configures the updater for this program. `update` appends its
+	// own restart.HandOff, so any WithRestarter here applies to `run` only.
+	Client []client.Option
 	// Service, if set, is the service `update` restarts when no launcher runs.
 	Service *service.Spec
 	// Launcher tunes `run`. Binary, StateDir and Version come from Client.

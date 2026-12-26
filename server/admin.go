@@ -35,6 +35,11 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /v1/admin/pins/{program}/{client_id}", a(s.adminPutPin))
 	mux.Handle("DELETE /v1/admin/pins/{program}/{client_id}", a(s.adminDeletePin))
 	mux.Handle("GET /v1/admin/clients", a(s.adminClients))
+	mux.Handle("GET /v1/admin/policies/{scope}", a(s.adminGetPolicy))
+	mux.Handle("PUT /v1/admin/policies/{scope}", a(s.adminPutPolicy))
+	mux.Handle("DELETE /v1/admin/policies/{scope}", a(s.adminDeletePolicy))
+	mux.Handle("POST /v1/admin/policies/{scope}/approve", a(s.adminApprove))
+	mux.Handle("GET /v1/admin/policy-changes", a(s.adminPolicyChanges))
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -195,10 +200,10 @@ func (s *Server) adminClients(w http.ResponseWriter, r *http.Request) {
 func (s *Server) SetRollout(ctx context.Context, ro Rollout) error {
 	if !ota.ValidChannel(ro.Channel) || ro.Percent < 0 || ro.Percent > 100 ||
 		ro.HaltThreshold < 0 || ro.HaltThreshold > 1 || ro.HaltMinAttempts < 0 {
-		return errInvalid
+		return ErrInvalid
 	}
 	if _, err := ota.ParseVersion(ro.Version); err != nil {
-		return errInvalid
+		return ErrInvalid
 	}
 	if err := s.requireSignedVersion(ctx, ro.Program, ro.Version, ro.Channel); err != nil {
 		return err
@@ -212,24 +217,25 @@ func (s *Server) SetRollout(ctx context.Context, ro Rollout) error {
 // SetPin validates and stores a pin against a signed version.
 func (s *Server) SetPin(ctx context.Context, p Pin) error {
 	if p.ClientID == "" || len(p.ClientID) > 256 {
-		return errInvalid
+		return ErrInvalid
 	}
 	if _, err := ota.ParseVersion(p.Version); err != nil {
-		return errInvalid
+		return ErrInvalid
 	}
-	if err := s.requireSignedVersion(ctx, p.Program, p.Version, ""); err != nil {
+	if err := s.CheckSignedVersion(ctx, p.Program, p.Version); err != nil {
 		return err
 	}
 	return s.opts.Store.PutPin(ctx, p)
 }
 
-var errInvalid = errors.New("server: invalid request")
+// ErrInvalid reports a malformed rollout, pin or policy.
+var ErrInvalid = errors.New("server: invalid request")
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNoRelease):
 		httpError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, errInvalid):
+	case errors.Is(err, ErrInvalid):
 		httpError(w, http.StatusBadRequest, err.Error())
 	default:
 		httpError(w, http.StatusInternalServerError, "could not save")

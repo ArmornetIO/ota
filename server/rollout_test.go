@@ -41,18 +41,24 @@ func asset(name string, b []byte) Asset {
 	}}
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, nil) }
+
+func newHarnessWith(t *testing.T, mod func(*Options)) *harness {
 	t.Helper()
 	pub, priv, _ := stded.GenerateKey(nil)
 	v, _ := ed25519.New(pub)
 	h := &harness{t: t, store: NewMemStore(), key: priv, src: &fakeSource{}}
-	s, err := New(Options{Store: h.store, Blobs: FSBlobStore{Dir: t.TempDir()}, Verifier: v, Source: h.src,
+	opts := Options{Store: h.store, Blobs: FSBlobStore{Dir: t.TempDir()}, Verifier: v, Source: h.src,
 		AuthorizeAdmin: func(r *http.Request) error {
 			if r.Header.Get("Authorization") != "Bearer admin" {
 				return errors.New("no")
 			}
 			return nil
-		}})
+		}}
+	if mod != nil {
+		mod(&opts)
+	}
+	s, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,18 +94,14 @@ func (h *harness) ingest() IngestResult {
 
 func (h *harness) offered(client, channel string) string {
 	h.t.Helper()
-	v, ch, err := h.s.chooseVersion(context.Background(), ota.CheckRequest{Program: "app", ClientID: client, Channel: channel})
+	d, err := h.s.decide(context.Background(), ota.CheckRequest{Program: "app", ClientID: client, Channel: channel})
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if v == "" {
+	if d.offer == nil {
 		return ""
 	}
-	o, err := h.s.offerFor(context.Background(), "app", v, ch, 0)
-	if err != nil || o == nil {
-		return ""
-	}
-	return v
+	return d.version
 }
 
 func TestIngestVerifiesAndRejects(t *testing.T) {

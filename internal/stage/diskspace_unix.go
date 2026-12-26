@@ -10,5 +10,5 @@ func Free(dir string) (uint64, bool) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, false
 	}
-	return st.Bavail * uint64(st.Bsize), true
+	return st.Bavail * uint64(st.Bsize), true // #nosec G115 -- a filesystem block size is positive
 }

@@ -39,12 +39,14 @@ func runOffer(args []string) int {
 	dist := fs.String("dist", "dist", "goreleaser dist directory")
 	from := fs.String("from", "", "build from an existing ota-offer.json instead of dist (a rollback to that release)")
 	checksums := fs.String("checksums", "", "build from a goreleaser checksums.txt instead of artifacts.json; needs -program, -version and binary archives named <program>_<os>_<arch>")
+	data := fs.String("data", "", "offer one data file (a model, a bundle) as an os/arch \"any\" artifact; needs -program and -version")
 	tag := fs.String("tag", "", "release tag, for -url-template with -checksums (default v<version>)")
 	program := fs.String("program", "", "program name (default: goreleaser project name)")
 	version := fs.String("version", "", "version (default: goreleaser metadata, or the -from offer's)")
 	channels := fs.String("channels", "", "comma-separated channels the offer is for (default: all)")
 	expiresIn := fs.Duration("expires-in", 0, "offer lifetime; 0 means it never expires")
 	downgrade := fs.Bool("downgrade", false, "allow installing over a newer version (required for a rollback)")
+	security := fs.Bool("security", false, "mark the release as a security fix")
 	urlTemplate := fs.String("url-template", "", "mirror URL per artifact; {tag}, {version} and {name} are substituted")
 	buildID := fs.String("id", "", "only use goreleaser artifacts from this build id")
 	out := fs.String("out", "", "output file (default: <dist>/ota-offer.json)")
@@ -55,15 +57,26 @@ func runOffer(args []string) int {
 
 	var o ota.Offer
 	var err error
+	t := *tag
+	if t == "" {
+		t = "v" + strings.TrimPrefix(*version, "v")
+	}
+	sources := 0
+	for _, s := range []string{*from, *checksums, *data} {
+		if s != "" {
+			sources++
+		}
+	}
+	if sources > 1 {
+		return fail("offer: -from, -checksums and -data are alternatives; give one")
+	}
 	switch {
 	case *from != "":
 		o, err = offerFromOffer(*from)
 	case *checksums != "":
-		t := *tag
-		if t == "" {
-			t = "v" + strings.TrimPrefix(*version, "v")
-		}
 		o, err = offerFromChecksums(*checksums, *program, *version, t, *urlTemplate)
+	case *data != "":
+		o, err = offerFromData(*data, *program, *version, t, *urlTemplate)
 	default:
 		o, err = offerFromDist(*dist, *buildID, *urlTemplate)
 	}
@@ -86,6 +99,7 @@ func runOffer(args []string) int {
 		o.ExpiresAt = time.UnixMilli(o.IssuedAt).Add(*expiresIn).UnixMilli()
 	}
 	o.Downgrade = *downgrade
+	o.Security = *security
 	if *channels != "" {
 		o.Channels = strings.Split(*channels, ",")
 	} else if *from == "" {
@@ -201,6 +215,32 @@ func offerFromChecksums(path, program, version, tag, urlTemplate string) (ota.Of
 	if len(o.Artifacts) == 0 {
 		return ota.Offer{}, fmt.Errorf("no %s_<os>_<arch> binaries in %s", program, path)
 	}
+	return o, nil
+}
+
+// offerFromData offers one file that runs on every platform (a model, a
+// classifier bundle) as an os/arch "any" artifact. It is hashed by
+// streaming, so a multi-gigabyte file is never held in memory.
+func offerFromData(path, program, version, tag, urlTemplate string) (ota.Offer, error) {
+	if program == "" || version == "" {
+		return ota.Offer{}, errors.New("-data needs -program and -version")
+	}
+	f, err := os.Open(path) // #nosec G304 -- release CLI reading the publisher's own file
+	if err != nil {
+		return ota.Offer{}, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	if err != nil {
+		return ota.Offer{}, fmt.Errorf("hash %s: %w", path, err)
+	}
+	o := ota.Offer{Program: program, Version: strings.TrimPrefix(version, "v")}
+	art := ota.Artifact{OS: "any", Arch: "any", SHA256: hex.EncodeToString(h.Sum(nil)), Size: size}
+	if urlTemplate != "" {
+		art.URLs = []string{strings.NewReplacer("{tag}", tag, "{version}", o.Version, "{name}", filepath.Base(path)).Replace(urlTemplate)}
+	}
+	o.Artifacts = []ota.Artifact{art}
 	return o, nil
 }
 

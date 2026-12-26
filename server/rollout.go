@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash/fnv"
-	"slices"
 	"time"
 
 	"github.com/ArmornetIO/ota"
@@ -45,95 +44,10 @@ func Bucket(program, channel, clientID string) int {
 	return int(h.Sum64() % 100)
 }
 
-// chooseVersion runs targeting, pins, then rollouts. An empty version means
-// nothing is offered.
-func (s *Server) chooseVersion(ctx context.Context, req ota.CheckRequest) (string, string, error) {
-	channel := req.Channel
-	if s.opts.Targeter != nil {
-		t, ok, err := s.opts.Targeter.Target(ctx, req)
-		if err != nil {
-			return "", "", err
-		}
-		if ok {
-			if t.Deny {
-				return "", channel, nil
-			}
-			if t.Version != "" {
-				return t.Version, channel, nil
-			}
-			if t.Channel != "" {
-				channel = t.Channel
-			}
-		}
-	}
-	pin, err := s.opts.Store.GetPin(ctx, req.Program, req.ClientID)
-	if err != nil {
-		return "", "", err
-	}
-	if pin != nil {
-		return pin.Version, channel, nil
-	}
-	rollouts, err := s.opts.Store.Rollouts(ctx, req.Program)
-	if err != nil {
-		return "", "", err
-	}
-	for _, r := range rollouts {
-		if r.Channel != channel || r.State == RolloutHalted {
-			continue
-		}
-		if Bucket(req.Program, channel, req.ClientID) < r.Percent {
-			return r.Version, channel, nil
-		}
-	}
-	return "", channel, nil
-}
-
-// offerFor returns the newest ingested offer for version that admits channel
-// and is newer than what the client last acted on.
-func (s *Server) offerFor(ctx context.Context, program, version, channel string, after int64) (*StoredOffer, error) {
-	return s.findOffer(ctx, program, version, channel, after, s.now().UnixMilli())
-}
-
-// findOffer is offerFor with an explicit clock; now 0 ignores expiry.
-func (s *Server) findOffer(ctx context.Context, program, version, channel string, after, now int64) (*StoredOffer, error) {
-	rels, err := s.opts.Store.Releases(ctx, program)
-	if err != nil {
-		return nil, err
-	}
-	var best *StoredOffer
-	for _, r := range rels {
-		if r.Status != ReleaseIngested || r.Version != version {
-			continue
-		}
-		for i := range r.Offers {
-			o := r.Offers[i]
-			if o.IssuedAt <= after || (len(o.Channels) > 0 && !slices.Contains(o.Channels, channel)) {
-				continue
-			}
-			if now != 0 && o.ExpiresAt != 0 && o.ExpiresAt <= now {
-				continue
-			}
-			if best == nil || o.IssuedAt > best.IssuedAt {
-				best = &o
-			}
-		}
-	}
-	return best, nil
-}
-
-// requireSignedVersion: pins and rollouts can only name a version
-// the publisher signed an offer for. Expiry does not count here: a rollout may
-// point at a version whose re-signed offer has not landed yet, and nothing is
-// served until it has.
-func (s *Server) requireSignedVersion(ctx context.Context, program, version, channel string) error {
-	o, err := s.findOffer(ctx, program, version, channel, 0, 0)
-	if err != nil {
-		return err
-	}
-	if o == nil {
-		return fmt.Errorf("%w: %s %s", ErrNoRelease, program, version)
-	}
-	return nil
+// Rollouts lists a program's rollouts, for a host showing what each track
+// currently offers.
+func (s *Server) Rollouts(ctx context.Context, program string) ([]Rollout, error) {
+	return s.opts.Store.Rollouts(ctx, program)
 }
 
 // checkHalt halts active rollouts of a version whose failure rate crossed the

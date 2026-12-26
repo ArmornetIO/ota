@@ -111,6 +111,9 @@ func (s *Server) Ingest(ctx context.Context) (IngestResult, error) {
 			res.Ingested++
 		}
 	}
+	if res.Ingested > 0 {
+		s.notify(ctx, "")
+	}
 	return res, nil
 }
 
@@ -160,7 +163,11 @@ func readAsset(ctx context.Context, a Asset) ([]byte, error) {
 // the URLs it lists. It is the admin upload path and the rollback path: a
 // publisher-signed rollback offer can be posted without touching releases.
 func (s *Server) AddOffer(ctx context.Context, so ota.SignedOffer, source, tag string) (Release, error) {
-	return s.addOffer(ctx, so, source, tag, nil)
+	rel, err := s.addOffer(ctx, so, source, tag, nil)
+	if err == nil {
+		s.notify(ctx, "")
+	}
+	return rel, err
 }
 
 type artifactFetcher func(ctx context.Context, a ota.Artifact) (io.ReadCloser, error)
@@ -186,6 +193,10 @@ func (s *Server) addOffer(ctx context.Context, so ota.SignedOffer, source, tag s
 		return Release{}, err
 	}
 	s.log.InfoContext(ctx, "ota: offer ingested", "program", o.Program, "version", o.Version, "issued_at", o.IssuedAt, "source", source)
+	if err := s.follow(ctx, o); err != nil {
+		// The offer is stored; the rollout catches up with the next one.
+		s.log.ErrorContext(ctx, "ota: follow channel", "program", o.Program, "version", o.Version, "err", err)
+	}
 	return rel, nil
 }
 

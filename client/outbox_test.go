@@ -30,7 +30,7 @@ func TestUndeliveredReportsAreKeptAndFlushed(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
 	ft := &flakyTransport{memTransport: e.tr}
-	c := e.client("1.0.0", func(o *Options) { o.Transport = ft })
+	c := e.client("1.0.0", func(o *config) { o.Transport = ft })
 	if _, err := c.CheckAndUpdate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestUndeliveredReportsAreKeptAndFlushed(t *testing.T) {
 	}
 
 	ft.up = true
-	c2 := e.client("2.0.0", func(o *Options) { o.Transport = ft })
+	c2 := e.client("2.0.0", func(o *config) { o.Transport = ft })
 	if _, err := c2.Boot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestReporterReplacesTransport(t *testing.T) {
 	e := newEnv(t)
 	e.publish("2.0.0", e.now.Add(-time.Minute), nil)
 	var viaHost []ota.Stage
-	c := e.client("1.0.0", func(o *Options) {
+	c := e.client("1.0.0", func(o *config) {
 		o.Reporter = func(_ context.Context, rs []ota.Report) error {
 			for _, r := range rs {
 				viaHost = append(viaHost, r.Stage)
